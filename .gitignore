@@ -23,6 +23,9 @@ node_modules
 # the sing-ffi project of the Android, iOS and macOS bindings (make android/ios/macos-tunnel)
 !/platform/ffi/ffi.json
 
+# agent environment setup config
+!/.agents/environment.json
+
 # the old WRT hash job committed the downloaded release tarball; never again
 /hiddify-core.tar.gz
 
