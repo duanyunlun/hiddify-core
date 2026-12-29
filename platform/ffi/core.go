@@ -9,6 +9,7 @@ package ffi
 
 import (
 	hcore "github.com/hiddify/hiddify-core/v2/hcore"
+	hutils "github.com/hiddify/hiddify-core/v2/hutils"
 	"github.com/sagernet/sing-box/experimental/libbox"
 )
 
@@ -59,7 +60,7 @@ func setup(options SetupOptions, platform PlatformInterface) error {
 // Start starts the core. Empty arguments start the last start request again (always-on VPN,
 // Quick Settings tile, iOS on-demand).
 func Start(configPath string, configContent string) error {
-	_, err := hcore.StartService(libbox.BaseContext(nil), &hcore.StartRequest{
+	_, err := hcore.StartService(hcore.BaseContext(nil), &hcore.StartRequest{
 		ConfigPath:    configPath,
 		ConfigContent: configContent,
 	})
@@ -167,9 +168,9 @@ func WakeNow() {
 	hcore.WakeNow()
 }
 
-// RedirectStderr writes the process's stderr to path (libbox.RedirectStderr).
+// RedirectStderr writes the process's stderr to path.
 func RedirectStderr(path string) error {
-	return libbox.RedirectStderr(path)
+	return hutils.RedirectStderr(path)
 }
 
 // FormatBytes formats a byte count for people (libbox.FormatBytes).
@@ -177,9 +178,9 @@ func FormatBytes(length int64) string {
 	return libbox.FormatBytes(length)
 }
 
-// SetMemoryLimit turns the memory limit of the engine on or off (libbox.SetMemoryLimit).
+// SetMemoryLimit turns the memory limit of the engine on or off.
 func SetMemoryLimit(enabled bool) {
-	libbox.SetMemoryLimit(enabled)
+	hcore.SetMemoryLimit(enabled)
 }
 
 // PrepareCrashSignalHandlers and ReinstallCrashSignalHandlers chain Go's signal handlers with a

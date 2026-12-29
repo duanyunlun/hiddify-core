@@ -10,8 +10,6 @@ import (
 	"github.com/hiddify/hiddify-core/v2/db"
 	"github.com/hiddify/hiddify-core/v2/hcommon"
 	"github.com/hiddify/hiddify-core/v2/hcommon/request"
-	hcore "github.com/hiddify/hiddify-core/v2/hcore"
-	"github.com/sagernet/sing-box/option"
 )
 
 const (
@@ -255,22 +253,6 @@ func downloadProfileContent(ctx context.Context, url string) (*request.Response,
 			Method:  request.GET,
 			Timeout: 5 * time.Second,
 		})
-		if resp == nil {
-			instance, err1 := hcore.RunInstance(ctx, config.DefaultHiddifyOptions(), &option.Options{})
-			if err1 != nil {
-				return nil, fmt.Errorf("%v,error running instance: %v", err, err1)
-			}
-			instance.PingCloudflare()
-			resp, err1 = request.Send(request.Request{
-				Url:       url,
-				Method:    request.GET,
-				Timeout:   5 * time.Second,
-				SocksPort: instance.ListenPort,
-			})
-			if err1 != nil {
-				err = fmt.Errorf("%v, Fragment: %v", err, err1)
-			}
-		}
 	}
 	if resp == nil {
 		return nil, err
@@ -293,9 +275,9 @@ func UpdateContent(ctx context.Context, profileId, content string) error {
 		}
 	}
 
-	_, err := hcore.Parse(ctx, &hcore.ParseRequest{
+	_, err := config.ParseConfigBytes(ctx, &config.ReadOptions{
 		Content: content,
-	})
+	}, false, nil, false)
 	if err != nil {
 		return err
 	}

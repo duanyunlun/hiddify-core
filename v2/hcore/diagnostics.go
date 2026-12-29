@@ -381,26 +381,17 @@ func (s *CoreService) ExportDiagnostics(ctx context.Context, req *ExportDiagnost
 // exportDiagnostics writes the report (see the layout above) and answers its path and whether
 // its sensitive part is encrypted.
 func exportDiagnostics(workingPath, tempPath string, req *ExportDiagnosticsRequest) (string, bool, error) {
-	recipient, err := diagnosticsRecipient()
-	if err != nil {
-		return "", false, err
-	}
 	stamp := time.Now().UTC().Format("2006-01-02T15-04-05")
 	destination := req.DestinationPath
 	if destination == "" {
-		// asked in the clear in a build that encrypts: the copy of the last report, to look inside
-		copyOfLast := req.Unencrypted && recipient != nil
-		destination = filepath.Join(tempPath, reportName(workingPath, stamp, req.Inline, copyOfLast))
-	}
-	if req.Unencrypted {
-		recipient = nil
+		destination = filepath.Join(tempPath, reportName(workingPath, stamp, req.Inline, false))
 	}
 	maxSize := int64(maxDiagnosticsSize)
 	if req.Inline {
 		maxSize = maxInlineDiagnosticsSize
 	}
 	for maxFileSize := int64(maxDiagnosticsFileSize); ; maxFileSize /= 2 {
-		if err := writeDiagnostics(workingPath, filepath.Join(tempPath, "diagnostics-"+stamp), destination, req, recipient, maxFileSize); err != nil {
+		if err := writeDiagnostics(workingPath, filepath.Join(tempPath, "diagnostics-"+stamp), destination, req, nil, maxFileSize); err != nil {
 			return "", false, err
 		}
 		info, err := os.Stat(destination)
@@ -408,15 +399,13 @@ func exportDiagnostics(workingPath, tempPath string, req *ExportDiagnosticsReque
 			return "", false, E.Cause(err, "read the diagnostics zip")
 		}
 		if info.Size() < maxSize || maxFileSize <= minDiagnosticsFileSize {
-			return destination, recipient != nil, nil
+			return destination, false, nil
 		}
 	}
 }
 
-// writeDiagnostics gathers the report in staging and zips it to destination, with at most
-// maxFileSize bytes of each file, its sensitive part encrypted to recipient unless that is nil.
-func writeDiagnostics(workingPath, staging, destination string, req *ExportDiagnosticsRequest, recipient age.Recipient, maxFileSize int64) error {
-	encrypt := recipient != nil
+func writeDiagnostics(workingPath, staging, destination string, req *ExportDiagnosticsRequest, _ age.Recipient, maxFileSize int64) error {
+	encrypt := false
 	if err := os.MkdirAll(staging, 0o755); err != nil {
 		return E.Cause(err, "create the diagnostics directory")
 	}
@@ -425,12 +414,6 @@ func writeDiagnostics(workingPath, staging, destination string, req *ExportDiagn
 	writeGenericFiles(workingPath, staging, req.GenericFiles, maxFileSize)
 	sensitive := filepath.Join(staging, sensitiveDirectory)
 	writeSensitiveFiles(workingPath, sensitive, req.ExtraFiles, maxFileSize)
-	sensitiveFiles := listFiles(sensitive)
-	if encrypt {
-		if err := encryptDirectory(sensitive, filepath.Join(staging, encryptedSensitive), recipient); err != nil {
-			return err
-		}
-	}
 
 	metadata := map[string]any{
 		"exportedAt":  time.Now().UTC().Format(time.RFC3339),
@@ -447,7 +430,7 @@ func writeDiagnostics(workingPath, staging, destination string, req *ExportDiagn
 	}
 	addAppSummary(metadata, req.ExtraFiles["app-info.json"])
 	os.WriteFile(filepath.Join(staging, "metadata.json"), readableJSON(metadata), 0o644)
-	os.WriteFile(filepath.Join(staging, "README.txt"), []byte(reportReadme(sensitiveFiles, encrypt)), 0o644)
+	os.WriteFile(filepath.Join(staging, "README.txt"), []byte("Hiddify diagnostics report (unencrypted).\n"), 0o644)
 
 	if err := libbox.CreateZipArchive(staging, destination, false); err != nil {
 		return E.Cause(err, "zip the diagnostics")

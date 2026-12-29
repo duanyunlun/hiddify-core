@@ -22,7 +22,6 @@ import (
 
 	C "github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing-box/daemon"
-	"github.com/sagernet/sing-box/experimental/libbox"
 	"github.com/sagernet/sing-box/option"
 
 	"github.com/hiddify/hiddify-core/v2/config"
@@ -132,13 +131,11 @@ func (s *hiddifyAdminBG) startBridge(cancel context.Context, in *AdminBgStartReq
 		in.ServerPort = 12334
 	}
 	option := makeTunnelConfig(in)
-	box, err := hcore.NewService(libbox.BaseContext(nil), option, cancel.Done())
+	box, err := hcore.NewService(hcore.BaseContext(nil), option, cancel.Done())
 	if err != nil && config.AutoRedirectFailed(&option, err) {
-		// the system lacks nftables, iptables or the nfqueue module: the TUN works without
-		// auto_redirect, as it did before
 		log.Printf("admin_bgservice: auto-redirect is not available here, starting the TUN without it: %v", err)
 		option = makeTunnelConfig(in)
-		box, err = hcore.NewService(libbox.BaseContext(nil), option, cancel.Done())
+		box, err = hcore.NewService(hcore.BaseContext(nil), option, cancel.Done())
 	}
 	if err != nil {
 		return &AdminBgResponse{Message: err.Error()}, err
@@ -383,6 +380,30 @@ func makeTunnelConfig(in *AdminBgStartRequest) option.Options {
 	if in.Ipv6 {
 		ips = append(ips, netip.MustParsePrefix("fdfe:dcba:9876::1/126"))
 	}
+	route := &option.RouteOptions{
+		AutoDetectInterface: true,
+		DefaultInterface:    routedVPNInterface(),
+	}
+	config.SetRouteFinal(route, "socks-out")
+	directAct := option.RuleAction{Action: C.RuleActionTypeRoute}
+	config.SetRouteActionOutbound(&directAct.RouteOptions, "direct-out")
+	route.Rules = []option.Rule{
+		{
+			Type: C.RuleTypeDefault,
+			DefaultOptions: option.DefaultRule{
+				RawDefaultRule: option.RawDefaultRule{
+					ProcessName: []string{
+						"Hiddify.exe",
+						"Hiddify",
+						"HiddifyCli",
+						"HiddifyCli.exe",
+						"HiddifyCore.exe",
+					},
+				},
+				RuleAction: directAct,
+			},
+		},
+	}
 	return option.Options{
 		Log: &option.LogOptions{Level: "warn"},
 		Inbounds: []option.Inbound{
@@ -395,9 +416,7 @@ func makeTunnelConfig(in *AdminBgStartRequest) option.Options {
 					Address:       ips,
 					InterfaceName: tunInterfaceName(),
 					Stack:         config.TunStack(in.Stack),
-					// the service runs as root on Linux: nftables routing with nfqueue pre-matching,
-					// unless this system cannot (see config.AutoRedirectAvailable)
-					AutoRedirect: config.AutoRedirectAvailable(),
+					AutoRedirect:  config.AutoRedirectAvailable(),
 				},
 			},
 		},
@@ -421,33 +440,7 @@ func makeTunnelConfig(in *AdminBgStartRequest) option.Options {
 				Options: &option.DirectOutboundOptions{},
 			},
 		},
-		Route: &option.RouteOptions{
-			AutoDetectInterface: true,
-			DefaultInterface:    routedVPNInterface(),
-			Final:               option.OutboundReference{Tag: "socks-out"},
-			Rules: []option.Rule{
-				{
-					Type: C.RuleTypeDefault,
-					DefaultOptions: option.DefaultRule{
-						RawDefaultRule: option.RawDefaultRule{
-							ProcessName: []string{
-								"Hiddify.exe",
-								"Hiddify",
-								"HiddifyCli",
-								"HiddifyCli.exe", // Windows, older cores
-								"HiddifyCore.exe",
-							},
-						},
-						RuleAction: option.RuleAction{
-							Action: C.RuleActionTypeRoute,
-							RouteOptions: option.RouteActionOptions{
-								Outbound: option.OutboundReference{Tag: "direct-out"},
-							},
-						},
-					},
-				},
-			},
-		},
+		Route: route,
 	}
 }
 

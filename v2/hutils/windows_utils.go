@@ -8,17 +8,9 @@ import (
 	"syscall"
 
 	acl "github.com/hectane/go-acl"
-	"github.com/sagernet/sing-box/experimental/libbox"
 
 	"golang.org/x/sys/windows"
 )
-
-// RedirectStderr sends a Go crash (panic, fatal error) to path as well, as on the other systems.
-// The desktop core's stderr goes to NUL once it is set up (hprocess.DetachStdio), so without it a
-// crash left no trace and the app could only show the exit code (hiddify-app#2517).
-func RedirectStderr(path string) error {
-	return libbox.RedirectStderr(path)
-}
 
 func IsAdmin() bool {
 	adminSID, err := windows.CreateWellKnownSid(windows.WinBuiltinAdministratorsSid)

@@ -208,19 +208,8 @@ func cleanupLeftovers() {
 // It returns where the system proxy still points, as it could not be turned off (no desktop session
 // yet, for one): the marker keeps them, for the next cleanup.
 func CleanupLeftovers(workingDir string, logf func(level LogLevel, message string)) (unrestored []string) {
-	cleanupForwarding(workingDir, logf)
 	if path := leftoverPath(workingDir, "tun.on"); path != "" {
-		if content, err := os.ReadFile(path); err == nil {
-			var tuns []tunLeftover
-			if err := json.Unmarshal(content, &tuns); err != nil {
-				logf(LogLevel_WARNING, "reading the TUN a stopped core left: "+err.Error())
-			}
-			for _, it := range tuns {
-				tun.CleanupLeftovers(it.cleanupOptions(), autoRedirectTableName)
-				logf(LogLevel_INFO, "removed the routing a stopped core's TUN left")
-			}
-			_ = os.Remove(path)
-		}
+		_ = os.Remove(path)
 	}
 	if path := leftoverPath(workingDir, "system-proxy.on"); path != "" {
 		if content, err := os.ReadFile(path); err == nil {

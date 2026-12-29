@@ -23,7 +23,6 @@ import (
 
 	"github.com/hiddify/hiddify-core/v2/config"
 	"github.com/hiddify/hiddify-core/v2/db"
-	"github.com/hiddify/hiddify-core/v2/ezytel"
 	hcommon "github.com/hiddify/hiddify-core/v2/hcommon"
 	"github.com/hiddify/hiddify-core/v2/hello"
 	hutils "github.com/hiddify/hiddify-core/v2/hutils"
@@ -78,22 +77,20 @@ func Setup(params *SetupRequest, platformInterface libbox.PlatformInterface) (er
 		_, err := StartGrpcServerByMode(params.Listen, params.Mode)
 		return err
 	}
-	static.BaseContext = libbox.BaseContext(platformInterface)
+	static.BaseContext = BaseContext(platformInterface)
 	static.setupDebug = params.Debug
 	static.debug.Store(params.Debug)
 	static.globalPlatformInterface = platformInterface
 	tcpConn := true // runtime.GOOS == "windows" // TODO add TVOS
-	libbox.Setup(
-		libbox.SetupOptions{
-			BasePath:    params.BasePath,
-			WorkingPath: params.WorkingDir,
-			TempPath:    params.TempDir,
-			// IsTVOS:          !tcpConn,
-			FixAndroidStack: params.FixAndroidStack,
-			LogMaxLines:     100,
-			Debug:           params.Debug,
-			OomMemoryLimit:  deviceMemoryLimit,
-			// iOS: the OOM killer of the network extension, as sing-box for Apple (oom.go)
+	_ = libbox.Setup(
+		&libbox.SetupOptions{
+			BasePath:            params.BasePath,
+			WorkingPath:         params.WorkingDir,
+			TempPath:            params.TempDir,
+			FixAndroidStack:     params.FixAndroidStack,
+			LogMaxLines:         100,
+			Debug:               params.Debug,
+			OomMemoryLimit:      deviceMemoryLimit,
 			OomKillerEnabled:    oomKillerEnabled(),
 			AppVersion:          appVersion,
 			AppMarketingVersion: appMarketingVersion,
@@ -115,8 +112,6 @@ func Setup(params *SetupRequest, platformInterface libbox.PlatformInterface) (er
 			go writeGoroutineSnapshots(static.BaseContext, sWorkingPath, sSetupMode)
 		})
 	}
-	// a check still running would write its result into the database of the new working directory
-	config.StopTLSEngineCheck()
 	os.Chdir(sWorkingPath)
 	sTempPath = params.TempDir
 	sUserID = os.Getuid()
@@ -196,8 +191,6 @@ func StartGrpcServer(listenAddressG string, service string) (*grpc.Server, error
 		// pb.RegisterExtensionHostServiceServer(s, &extension.ExtensionHostService{})
 	} else if service == "hello" {
 		// RegisterHelloServer(s, &hello.HelloService{})
-	} else if service == "ezytel" {
-		ezytel.RegisterEzytelServer(s, ezytel.NewEzytelService(""))
 	} else if service == "tunnel" {
 		// RegisterTunnelServiceServer(s, &TunnelService{})
 	}
@@ -285,7 +278,6 @@ func StartGrpcServerByMode(listenAddressG string, mode SetupMode) (*grpc.Server,
 	// Register your gRPC service here
 	RegisterCoreServer(server, &CoreService{})
 	hello.RegisterHelloServer(server, &hello.HelloService{})
-	ezytel.RegisterEzytelServer(server, ezytel.NewEzytelService(""))
 	// Listen on the provided address
 	lis, err := listenTCP("tcp", listenAddressG)
 	if err != nil {

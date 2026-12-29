@@ -5,7 +5,6 @@ import (
 	"os"
 
 	hcore "github.com/hiddify/hiddify-core/v2/hcore"
-	"github.com/sagernet/sing-box/experimental/libbox"
 
 	"github.com/spf13/cobra"
 )
@@ -51,7 +50,7 @@ func runCommand(cmd *cobra.Command, args []string) {
 	if !cmd.Flags().Changed("web-port") {
 		defaultConfigs.ClashApiPort = 0
 	}
-	ctx := libbox.BaseContext(nil)
+	ctx := hcore.BaseContext(nil)
 	if err := hcore.RunStandalone(ctx, hiddifySettingPath, configPath, defaultConfigs); err != nil {
 		os.Exit(1)
 	}

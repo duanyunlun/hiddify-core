@@ -37,7 +37,7 @@ var generateConfig = &cobra.Command{
 	Use:   "gen",
 	Short: "gen configuration",
 	Run: func(cmd *cobra.Command, args []string) {
-		ctx := libbox.BaseContext(nil)
+		ctx := hcore.BaseContext(nil)
 		conf, err := hcore.GenerateConfig(ctx, &hcore.GenerateConfigRequest{
 			Path: args[0],
 		})
@@ -58,7 +58,7 @@ func init() {
 
 func build(path string, optionsPath string) error {
 
-	ctx := libbox.BaseContext(nil)
+	ctx := hcore.BaseContext(nil)
 	var err error
 
 	hiddifyOptions := &defaultConfigs // config.DefaultHiddifyOptions()
@@ -120,18 +120,9 @@ func addHConfigFlags(commandRun *cobra.Command) {
 	commandRun.Flags().BoolVar(&defaultConfigs.InboundOptions.SetSystemProxy, "system-proxy", false, "Enable System Proxy")
 	commandRun.Flags().BoolVar(&defaultConfigs.InboundOptions.RouterMode, "router", false, "Router mode (Linux, root): transparent proxy for the whole network behind this router or gateway")
 	commandRun.Flags().Uint16Var(&defaultConfigs.InboundOptions.MixedPort, "in-proxy-port", 12334, "Input Mixed Port")
-	commandRun.Flags().BoolVar(&defaultConfigs.TLSTricks.EnableFragment, "fragment", false, "Enable Fragment")
-	commandRun.Flags().StringVar(&defaultConfigs.TLSTricks.FragmentSize, "fragment-size", "2-4", "FragmentSize")
-	commandRun.Flags().StringVar(&defaultConfigs.TLSTricks.FragmentSleep, "fragment-sleep", "2-4", "FragmentSleep")
-
-	commandRun.Flags().BoolVar(&defaultConfigs.TLSTricks.EnablePadding, "padding", false, "Enable Padding")
-	commandRun.Flags().StringVar(&defaultConfigs.TLSTricks.PaddingSize, "padding-size", "1300-1400", "PaddingSize")
-
-	commandRun.Flags().BoolVar(&defaultConfigs.TLSTricks.MixedSNICase, "mixed-sni-case", false, "MixedSNICase")
-
-	commandRun.Flags().StringVar(&defaultConfigs.RemoteDnsAddress, "dns-remote", "1.1.1.1", "RemoteDNS (1.1.1.1, https://1.1.1.1/dns-query)")
-	commandRun.Flags().StringVar(&defaultConfigs.DirectDnsAddress, "dns-direct", "1.1.1.1", "DirectDNS (1.1.1.1, https://1.1.1.1/dns-query)")
+	commandRun.Flags().StringVar(&defaultConfigs.RemoteDnsAddress, "dns-remote", "https://1.1.1.1/dns-query", "RemoteDNS (1.1.1.1, https://1.1.1.1/dns-query)")
+	commandRun.Flags().StringVar(&defaultConfigs.DirectDnsAddress, "dns-direct", "223.5.5.5", "DirectDNS (223.5.5.5, https://223.5.5.5/dns-query)")
 	commandRun.Flags().StringVar(&defaultConfigs.ClashApiSecret, "web-secret", "", "Web Server Secret")
-	commandRun.Flags().Uint16Var(&defaultConfigs.ClashApiPort, "web-port", 6756, "Web Server Port")
+	commandRun.Flags().Uint16Var(&defaultConfigs.ClashApiPort, "web-port", 16756, "Web Server Port")
 	commandRun.Flags().StringVar(&defaultConfigs.LogLevel, "log-level", "warn", "log level")
 }

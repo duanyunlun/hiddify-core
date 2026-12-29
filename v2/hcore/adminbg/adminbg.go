@@ -92,7 +92,7 @@ func CancelStart() {
 // engineContext is the platform's base context for a start or reload, given up once cancel is
 // done; release it when the start returns (the engine's own context outlives it, see hcore).
 func engineContext(cancel context.Context, platform libbox.PlatformInterface) (context.Context, func()) {
-	ctx, cancelEngine := context.WithCancel(libbox.BaseContext(platform))
+	ctx, cancelEngine := context.WithCancel(hcore.BaseContext(platform))
 	stopAfter := context.AfterFunc(cancel, cancelEngine)
 	return ctx, func() {
 		stopAfter()

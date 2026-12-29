@@ -19,7 +19,6 @@ import (
 	"github.com/hiddify/hiddify-core/v2/hcommon"
 	"github.com/hiddify/hiddify-core/v2/hcore/buildid"
 	hutils "github.com/hiddify/hiddify-core/v2/hutils"
-	"github.com/sagernet/sing-box/common/tlsspoof"
 )
 
 const adminBgServicePort uint16 = 18020
@@ -188,75 +187,8 @@ func isVpnServiceMode(mode string, settingsJSON string) bool {
 	return false
 }
 
-func scanAdminNeededFeatures(settingsJSON string) []*AdminNeededProxy {
-	root, err := parseSettingsMap(settingsJSON)
-	if err != nil {
-		return nil
-	}
-	var out []*AdminNeededProxy
-	if mixedSNIEnabled(root) {
-		out = append(out, &AdminNeededProxy{
-			Tag:     "tls-tricks",
-			Summary: "Mixed SNI case",
-			Detail:  "TLS mixed-SNI case needs administrator permission on this platform.",
-		})
-	}
-	// the fake ClientHello is sent with raw packets (config.CanSpoofTLS), except with fake-ttl;
-	// without the rights the builder leaves the spoof out
-	if spoofSNI(root) != "" && spoofNeedsPrivilege(root) {
-		out = append(out, &AdminNeededProxy{
-			Tag:     "tls-tricks",
-			Summary: "SNI spoof",
-			Detail:  "SNI spoof sends raw packets, which needs administrator/root permission.",
-		})
-	}
-	return out
-}
-
-func spoofSNI(root map[string]any) string {
-	for _, key := range []string{"tls-tricks", "tls_tricks"} {
-		if tricks, ok := root[key].(map[string]any); ok {
-			for _, field := range []string{"spoof-sni", "spoofSni", "spoof_sni"} {
-				if v, ok := tricks[field].(string); ok && strings.TrimSpace(v) != "" {
-					return strings.TrimSpace(v)
-				}
-			}
-		}
-	}
-	return ""
-}
-
-// spoofNeedsPrivilege reports whether the SNI spoof method of the settings needs raw packets. An
-// unknown method is sent as sing-box's default, wrong-sequence, which does.
-func spoofNeedsPrivilege(root map[string]any) bool {
-	for _, key := range []string{"tls-tricks", "tls_tricks"} {
-		if tricks, ok := root[key].(map[string]any); ok {
-			for _, field := range []string{"spoof-method", "spoofMethod", "spoof_method"} {
-				if v, ok := tricks[field].(string); ok {
-					method, err := tlsspoof.ParseMethod(strings.ToLower(strings.TrimSpace(v)))
-					return err != nil || tlsspoof.MethodNeedsPrivilege(method)
-				}
-			}
-		}
-	}
-	return true
-}
-
-func mixedSNIEnabled(root map[string]any) bool {
-	if tricks, ok := root["tls-tricks"].(map[string]any); ok {
-		if v, ok := tricks["mixed-sni-case"].(bool); ok {
-			return v
-		}
-		if v, ok := tricks["mixedSniCase"].(bool); ok {
-			return v
-		}
-	}
-	if tricks, ok := root["tls_tricks"].(map[string]any); ok {
-		if v, ok := tricks["mixed_sni_case"].(bool); ok {
-			return v
-		}
-	}
-	return false
+func scanAdminNeededFeatures(_ string) []*AdminNeededProxy {
+	return nil
 }
 
 func parseSettingsMap(settingsJSON string) (map[string]any, error) {

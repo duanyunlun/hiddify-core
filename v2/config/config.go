@@ -1,9 +1,7 @@
 package config
 
 import (
-	context "context"
-
-	"github.com/hiddify/hiddify-core/v2/confenc"
+	"context"
 
 	"github.com/sagernet/sing-box/experimental/libbox"
 	"github.com/sagernet/sing-box/option"
@@ -13,9 +11,6 @@ type ReadOptions struct {
 	Path    string
 	Content string
 	Options *option.Options
-	// Helpers are the tags of the proxies that run only because another one goes through them
-	// (HelperProxies): BuildConfig puts them in no group, so nothing picks or lists them.
-	Helpers map[string]bool
 }
 
 func ReadSingOptions(ctx context.Context, opt *ReadOptions) (*option.Options, error) {
@@ -26,50 +21,38 @@ func ReadSingOptions(ctx context.Context, opt *ReadOptions) (*option.Options, er
 	if err != nil {
 		return nil, err
 	}
-	// a stored profile may be an encrypted config: opened in memory, never written back
-	if confenc.Detect(content) != confenc.None {
-		opened, err := confenc.Open(content, "")
-		if err != nil {
-			return nil, err
-		}
-		if opened.Protection == confenc.Full { // the inner content may be any format
-			return parseConfigContent(ctx, opened.Content, false, nil, false)
-		}
-		content = opened.Content
-	}
 	var options option.Options
 	err = options.UnmarshalJSONContext(ctx, content)
 	return &options, err
 }
 
-// BuildConfigJson is BuildConfig as text; an encrypted profile is refused (ErrProtected).
-func BuildConfigJson(ctx context.Context, configOpt *HiddifyOptions, input *ReadOptions) ([]byte, error) {
-	if err := refuseProtected(ctx, input, configOpt); err != nil {
-		return nil, err
+func CheckConfigOptions(ctx context.Context, options *option.Options) error {
+	content, err := options.MarshalJSONContext(ctx)
+	if err != nil {
+		return err
 	}
+	return libbox.CheckConfig(string(content))
+}
+
+func BuildConfigJson(ctx context.Context, configOpt *HiddifyOptions, input *ReadOptions) ([]byte, error) {
 	options, err := BuildConfig(ctx, configOpt, input)
 	if err != nil {
 		return nil, err
 	}
-	if err := libbox.CheckConfigOptions(options); err != nil {
+	if err := CheckConfigOptions(ctx, options); err != nil {
 		return nil, err
 	}
-
 	return options.MarshalJSONContext(ctx)
-
 }
 
-// ParseBuildConfigBytes is ParseBuildConfig as text; an encrypted profile is refused (ErrProtected).
 func ParseBuildConfigBytes(ctx context.Context, hopts *HiddifyOptions, input *ReadOptions) ([]byte, error) {
-	if err := refuseProtected(ctx, input, hopts); err != nil {
-		return nil, err
-	}
 	options, err := ParseBuildConfig(ctx, hopts, input)
 	if err != nil {
 		return nil, err
 	}
 	return options.MarshalJSONContext(ctx)
 }
+
 func ParseBuildConfig(ctx context.Context, hopts *HiddifyOptions, input *ReadOptions) (*option.Options, error) {
 	options := input.Options
 	if options == nil {
@@ -78,7 +61,6 @@ func ParseBuildConfig(ctx context.Context, hopts *HiddifyOptions, input *ReadOpt
 		if err != nil {
 			return nil, err
 		}
-
 	}
 	return BuildConfig(ctx, hopts, &ReadOptions{Options: options})
 }

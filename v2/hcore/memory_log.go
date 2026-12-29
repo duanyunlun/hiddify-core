@@ -7,7 +7,6 @@ import (
 	"time"
 
 	C "github.com/sagernet/sing-box/constant"
-	"github.com/sagernet/sing-box/service/oomkiller"
 	"github.com/sagernet/sing/common/memory"
 )
 
@@ -34,7 +33,7 @@ func startMemoryLog() {
 		go func() {
 			samples := memoryLogSamples()
 			for range time.Tick(memoryLogEvery) {
-				if footprint := oomkiller.MemoryUsage(); footprint >= memoryLogFrom {
+				if footprint := memory.Total(); footprint >= memoryLogFrom {
 					Log(LogLevel_WARNING, LogType_CORE, memoryLogLine(footprint, samples))
 				}
 			}

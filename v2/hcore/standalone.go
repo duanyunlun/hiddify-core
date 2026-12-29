@@ -114,7 +114,7 @@ func readAndBuildConfig(ctx context.Context, hiddifySettingPath string, configPa
 	}
 
 	result.HiddifyHiddifyOptions = hiddifyconfig
-	result.Protected = config.Protected(ctx, []byte(result.Config)) || config.ChainProfileProtected(ctx, hiddifyconfig)
+	result.Protected = false
 	result.Config, err = buildStandaloneConfig(ctx, &config.ReadOptions{Content: result.Config}, result.HiddifyHiddifyOptions)
 	if err != nil {
 		return result, err
@@ -314,9 +314,6 @@ func switchStandalone(ctx context.Context, current, new ConfigResult) (_ ConfigR
 
 // startStandalone starts a built config; a variable for the tests.
 var startStandalone = func(ctx context.Context, it ConfigResult) (*CoreInfoResponse, error) {
-	if it.Protected {
-		ctx = withProtectedSource(ctx)
-	}
 	return StartService(ctx, &StartRequest{
 		ConfigContent:          it.Config,
 		DelayStart:             false,

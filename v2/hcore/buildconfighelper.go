@@ -3,6 +3,7 @@ package hcore
 import (
 	"context"
 	"encoding/json"
+	"os"
 	"sync"
 
 	"github.com/hiddify/hiddify-core/v2/config"
@@ -10,17 +11,12 @@ import (
 	hcommon "github.com/hiddify/hiddify-core/v2/hcommon"
 	hutils "github.com/hiddify/hiddify-core/v2/hutils"
 	C "github.com/sagernet/sing-box/constant"
-	"github.com/sagernet/sing-box/experimental/libbox"
 	"github.com/sagernet/sing-box/option"
 )
 
 func BuildConfigJson(ctx context.Context, in *StartRequest) (string, error) {
-	Log(LogLevel_DEBUG, LogType_CORE, "Stating Service ")
+	Log(LogLevel_DEBUG, LogType_CORE, "Building Config JSON")
 	hopt := static.settings()
-	if isProtectedContent(ctx, in) || config.ChainProfileProtected(ctx, hopt) {
-		return "", config.ErrProtected
-	}
-
 	parsedContent, err := buildConfigWith(ctx, in, hopt)
 	if err != nil {
 		return "", err
@@ -35,16 +31,8 @@ func BuildConfig(ctx context.Context, in *StartRequest) (*option.Options, error)
 
 func buildConfigWith(ctx context.Context, in *StartRequest, hopt *config.HiddifyOptions) (*option.Options, error) {
 	Log(LogLevel_DEBUG, LogType_CORE, "Building Config...")
-
 	readOpt := &config.ReadOptions{Content: in.ConfigContent, Path: in.ConfigPath}
 	if !in.EnableRawConfig {
-		// hcontent, err := json.MarshalIndent(hopt, "", " ")
-		// if err != nil {
-		// 	return nil, err
-		// }
-
-		// Log(LogLevel_DEBUG, LogType_CORE, "Building config ", string(hcontent))
-		// Log(LogLevel_DEBUG, LogType_CORE, "Building config ")
 		return config.BuildConfig(ctx, hopt, readOpt)
 	}
 	options, err := config.ReadSingOptions(ctx, readOpt)
@@ -55,19 +43,14 @@ func buildConfigWith(ctx context.Context, in *StartRequest, hopt *config.Hiddify
 	return options, nil
 }
 
-// Parse over gRPC: a profile that can not be read is told in the response, FAILED with the reason,
-// not as an error of the call. gRPC drops the response of a call that fails, so the app took the
-// profile's error for an unexpected failure of the core, and read the profile a second time.
 func (s *CoreService) Parse(ctx context.Context, in *ParseRequest) (*ParseResponse, error) {
-	response, err := Parse(libbox.FromContext(ctx, nil), in)
+	response, err := Parse(BaseContext(nil), in)
 	if err != nil && response != nil {
 		return response, nil
 	}
 	return response, err
 }
 
-// Parse reads a profile. A panic while reading it is the profile's error: it is returned, so the
-// profile is not taken for a valid one, and it does not touch the running core.
 func Parse(ctx context.Context, in *ParseRequest) (response *ParseResponse, err error) {
 	defer config.DeferPanicToError("parse", func(recovered error) {
 		Log(LogLevel_ERROR, LogType_CONFIG, recovered.Error())
@@ -80,19 +63,40 @@ func Parse(ctx context.Context, in *ParseRequest) (response *ParseResponse, err 
 		path = in.ConfigPath
 	}
 
-	return parseProtected(ctx, in, path)
+	hopt := static.settings()
+	if hopt == nil {
+		hopt = config.DefaultHiddifyOptions()
+	}
+	data, err := config.ParseConfigBytes(ctx, &config.ReadOptions{
+		Path:    path,
+		Content: in.Content,
+	}, static.debug.Load(), hopt, false)
+	if err != nil {
+		return &ParseResponse{
+			ResponseCode: hcommon.ResponseCode_FAILED,
+			Message:      err.Error(),
+		}, err
+	}
+	if in.ConfigPath != "" {
+		if err := os.WriteFile(in.ConfigPath, data, 0o644); err != nil {
+			return &ParseResponse{
+				ResponseCode: hcommon.ResponseCode_FAILED,
+				Message:      err.Error(),
+			}, err
+		}
+	}
+	return &ParseResponse{
+		ResponseCode: hcommon.ResponseCode_OK,
+		Content:      string(data),
+	}, nil
 }
 
 func (s *CoreService) ChangeHiddifySettings(ctx context.Context, in *ChangeHiddifySettingsRequest) (*CoreInfoResponse, error) {
 	return ChangeHiddifySettings(in, true)
 }
 
-// settingsChange has one change of the settings at a time, so that the ones kept are the ones in use.
-// A start does not wait for it.
 var settingsChange sync.Mutex
 
-// ChangeHiddifySettings replaces the settings, and keeps them for the next Setup with insert. Ones that
-// can not be read change nothing: the ones before stay, in use and kept.
 func ChangeHiddifySettings(in *ChangeHiddifySettingsRequest, insert bool) (*CoreInfoResponse, error) {
 	options := config.DefaultHiddifyOptions()
 	if in.HiddifySettingsJson != "" {
@@ -113,15 +117,12 @@ func ChangeHiddifySettings(in *ChangeHiddifySettingsRequest, insert bool) (*Core
 	return &CoreInfoResponse{}, nil
 }
 
-// useSettings puts options in place of the settings; they are not changed after it.
 func useSettings(options *config.HiddifyOptions) {
 	static.HiddifyOptions.Store(options)
 	applyLogLevel(options.LogLevel)
 	scheduleLogLevelEnd(options)
 }
 
-// restoreHiddifySettings puts the settings kept from an earlier run in use. What does not read in them,
-// of another version of the core, is its default: the rest is still what the user chose.
 func restoreHiddifySettings(settings string) error {
 	options := config.DefaultHiddifyOptions()
 	err := readHiddifySettings(settings, options)
@@ -131,28 +132,14 @@ func restoreHiddifySettings(settings string) error {
 	return err
 }
 
-// readHiddifySettings reads the settings the app sends into options, over what they hold.
 func readHiddifySettings(settings string, options *config.HiddifyOptions) error {
-	if err := json.Unmarshal([]byte(settings), options); err != nil {
-		return err
-	}
-	for _, warp := range []*config.WarpOptions{&options.Warp, &options.Warp2} {
-		if warp.WireguardConfigStr == "" {
-			continue
-		}
-		if err := json.Unmarshal([]byte(warp.WireguardConfigStr), &warp.WireguardConfig); err != nil {
-			return err
-		}
-	}
-	return nil
+	return json.Unmarshal([]byte(settings), options)
 }
 
 func (s *CoreService) GenerateConfig(ctx context.Context, in *GenerateConfigRequest) (*GenerateConfigResponse, error) {
-	return GenerateConfig(libbox.FromContext(ctx, nil), in)
+	return GenerateConfig(BaseContext(nil), in)
 }
 
-// GenerateConfig builds the full config of a profile; a panic while building it is returned as
-// the error, and does not touch the running core.
 func GenerateConfig(ctx context.Context, in *GenerateConfigRequest) (response *GenerateConfigResponse, err error) {
 	defer config.DeferPanicToError("generateConfig", func(recovered error) {
 		Log(LogLevel_ERROR, LogType_CONFIG, recovered.Error())
@@ -162,13 +149,12 @@ func GenerateConfig(ctx context.Context, in *GenerateConfigRequest) (response *G
 	if hopt == nil {
 		hopt = config.DefaultHiddifyOptions()
 	}
-	config, err := config.ParseBuildConfigBytes(ctx, hopt, &config.ReadOptions{Path: in.Path})
+	cfg, err := config.ParseBuildConfigBytes(ctx, hopt, &config.ReadOptions{Path: in.Path})
 	if err != nil {
 		return nil, err
 	}
-
 	return &GenerateConfigResponse{
-		ConfigContent: string(config),
+		ConfigContent: string(cfg),
 	}, nil
 }
 
@@ -176,21 +162,19 @@ func removeTunnelIfNeeded(options *option.Options) (tuninb *option.TunInboundOpt
 	if hutils.TunAllowed() {
 		return nil
 	}
-
-	// Create a new slice to hold the remaining inbounds
 	newInbounds := make([]option.Inbound, 0, len(options.Inbounds))
-
 	for _, inb := range options.Inbounds {
 		if inb.Type == C.TypeTun {
-			if d, ok := inb.Options.(option.TunInboundOptions); ok {
-				tuninb = &d
+			if d, ok := inb.Options.(*option.TunInboundOptions); ok && d != nil {
+				tuninb = d
+			} else if d, ok := inb.Options.(option.TunInboundOptions); ok {
+				copyD := d
+				tuninb = &copyD
 			}
-
 		} else {
 			newInbounds = append(newInbounds, inb)
 		}
 	}
-
 	options.Inbounds = newInbounds
 	return tuninb
 }

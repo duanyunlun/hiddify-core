@@ -9,8 +9,8 @@ import (
 
 	"github.com/gofrs/uuid/v5"
 	"github.com/hiddify/hiddify-core/v2/hcommon"
+	"github.com/sagernet/sing-box/common/trafficcontrol"
 	C "github.com/sagernet/sing-box/constant"
-	"github.com/sagernet/sing-box/experimental/clashapi/trafficontrol"
 	E "github.com/sagernet/sing/common/exceptions"
 	F "github.com/sagernet/sing/common/format"
 	"google.golang.org/grpc"
@@ -31,13 +31,8 @@ func (s *CoreService) CloseConnection(ctx context.Context, req *CloseConnectionR
 	return static.CloseConnection(req)
 }
 
-// errNoConnectionList: the list of connections is kept by the Clash API's traffic manager, which
-// exists only when the Clash API is on.
-var errNoConnectionList = status.Error(codes.FailedPrecondition, "the connection list needs the Clash API (enable-clash-api)")
+var errNoConnectionList = status.Error(codes.FailedPrecondition, "connection tracker not ready")
 
-// ConnectionsListener sends the connections of the running core every interval, until the
-// stream or the core ends. A core that is not running yet is waited for a few seconds, as the
-// other streams do; the app subscribes again when the stream ends.
 func (h *HiddifyInstance) ConnectionsListener(req *ConnectionsRequest, stream grpc.ServerStreamingServer[ConnectionList]) error {
 	h.MakeSureContextIsNew(stream.Context())
 	ctx := h.Context()
@@ -75,14 +70,12 @@ func (h *HiddifyInstance) ConnectionsListener(req *ConnectionsRequest, stream gr
 	}
 }
 
-// connectionLister turns the traffic manager's connections into lists, with each connection's
-// speed since the previous list.
 type connectionLister struct {
 	previous map[uuid.UUID][2]int64
 	at       time.Time
 }
 
-func (l *connectionLister) next(manager *trafficontrol.Manager, now time.Time) *ConnectionList {
+func (l *connectionLister) next(manager *trafficcontrol.Manager, now time.Time) *ConnectionList {
 	trackers := manager.Connections()
 	elapsed := now.Sub(l.at).Seconds()
 	current := make(map[uuid.UUID][2]int64, len(trackers))
@@ -99,7 +92,6 @@ func (l *connectionLister) next(manager *trafficontrol.Manager, now time.Time) *
 		}
 		connections = append(connections, connection)
 	}
-	// newest first, as a list of what happens now reads
 	slices.SortStableFunc(connections, func(a, b *Connection) int {
 		return cmp.Or(cmp.Compare(b.StartedAt, a.StartedAt), strings.Compare(a.Id, b.Id))
 	})
@@ -109,7 +101,7 @@ func (l *connectionLister) next(manager *trafficontrol.Manager, now time.Time) *
 	return &ConnectionList{Connections: connections, UploadTotal: upload, DownloadTotal: download}
 }
 
-func connectionOf(tracker *trafficontrol.TrackerMetadata) *Connection {
+func connectionOf(tracker *trafficcontrol.TrackerMetadata) *Connection {
 	metadata := &tracker.Metadata
 	connection := &Connection{
 		Id:          tracker.ID.String(),
@@ -133,27 +125,22 @@ func connectionOf(tracker *trafficontrol.TrackerMetadata) *Connection {
 		connection.Host = metadata.Destination.Fqdn
 	}
 	if process := metadata.ProcessInfo; process != nil {
-		if len(process.ProcessPaths) > 0 {
-			connection.Process = process.ProcessPaths[0]
-		} else if len(process.PackageNames) > 0 {
-			connection.Process = process.PackageNames[0]
+		if process.ProcessPath != "" {
+			connection.Process = process.ProcessPath
+		} else if len(process.AndroidPackageNames) > 0 {
+			connection.Process = process.AndroidPackageNames[0]
 		}
 	}
 	if tracker.Rule != nil {
 		connection.Rule = F.ToString(tracker.Rule, " => ", tracker.Rule.Action())
 	}
-	// the tracker keeps the chain from the outbound that dials up to the one the route chose
-	connection.Chain = make([]string, 0, len(tracker.Chain)+1)
+	connection.Chain = make([]string, 0, len(tracker.Chain))
 	for i := len(tracker.Chain) - 1; i >= 0; i-- {
 		connection.Chain = append(connection.Chain, tracker.Chain[i])
-	}
-	if real := metadata.GetRealOutbound(); tracker.OutboundType == C.TypeBalancer && real != "" {
-		connection.Chain = append(connection.Chain, real)
 	}
 	return connection
 }
 
-// CloseConnection closes one connection of the running core, or all of them.
 func (h *HiddifyInstance) CloseConnection(req *CloseConnectionRequest) (*hcommon.Response, error) {
 	failed := func(err error) (*hcommon.Response, error) {
 		return &hcommon.Response{Code: hcommon.ResponseCode_FAILED, Message: err.Error()}, err
@@ -166,11 +153,7 @@ func (h *HiddifyInstance) CloseConnection(req *CloseConnectionRequest) (*hcommon
 		return failed(errNoConnectionList)
 	}
 	if req.GetAll() {
-		for _, tracker := range manager.Connections() {
-			if connection := manager.Connection(tracker.ID); connection != nil {
-				_ = connection.Close()
-			}
-		}
+		manager.CloseAllConnections()
 		return &hcommon.Response{Code: hcommon.ResponseCode_OK}, nil
 	}
 	id, err := uuid.FromString(req.GetId())
@@ -179,7 +162,6 @@ func (h *HiddifyInstance) CloseConnection(req *CloseConnectionRequest) (*hcommon
 	}
 	connection := manager.Connection(id)
 	if connection == nil {
-		// it closed by itself meanwhile: what was asked is done
 		return &hcommon.Response{Code: hcommon.ResponseCode_OK}, nil
 	}
 	if err := connection.Close(); err != nil {
