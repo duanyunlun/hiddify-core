@@ -4,6 +4,7 @@ package config
 
 import (
 	"github.com/sagernet/sing-box/option"
+	"github.com/sagernet/sing/common/json/badoption"
 )
 
 func setRouteFinal(route *option.RouteOptions, tag string) {
@@ -20,6 +21,14 @@ func setRemoteRuleSetDetour(rs *option.RemoteRuleSet, tag string) {
 
 func selectorOutbounds(tags []string) []string {
 	return tags
+}
+
+func selectorOutboundTag(item string) string {
+	return item
+}
+
+func ruleIPCIDRs(items []string) badoption.Listable[string] {
+	return normalizeCIDRs(items)
 }
 
 func setSelectorDefault(opts *option.SelectorOutboundOptions, tag string) {

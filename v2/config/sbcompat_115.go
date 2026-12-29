@@ -3,7 +3,10 @@
 package config
 
 import (
+	"net/netip"
+
 	"github.com/sagernet/sing-box/option"
+	"github.com/sagernet/sing/common/json/badoption"
 )
 
 func setRouteFinal(route *option.RouteOptions, tag string) {
@@ -26,10 +29,25 @@ func selectorOutbounds(tags []string) []option.OutboundReference {
 	return refs
 }
 
+func selectorOutboundTag(item option.OutboundReference) string {
+	return item.Tag
+}
+
+func ruleIPCIDRs(items []string) badoption.Listable[*badoption.Prefixable] {
+	var cidrs badoption.Listable[*badoption.Prefixable]
+	for _, s := range normalizeCIDRs(items) {
+		if pfx, err := netip.ParsePrefix(s); err == nil {
+			p := badoption.Prefixable(pfx)
+			cidrs = append(cidrs, &p)
+		}
+	}
+	return cidrs
+}
+
 func setSelectorDefault(opts *option.SelectorOutboundOptions, tag string) {
 	opts.Default = option.OutboundReference{Tag: tag}
 }
 
 func setDialerDetour(d *option.DialerOptions, tag string) {
-	d.Detour = tag
+	d.Detour = option.OutboundReference{Tag: tag}
 }

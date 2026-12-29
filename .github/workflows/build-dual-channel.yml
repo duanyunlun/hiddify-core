@@ -1,0 +1,281 @@
+name: Build Dual-Channel Core
+
+on:
+  workflow_dispatch:
+    inputs:
+      stable_singbox_version:
+        description: Official upstream sing-box version for core-stable
+        required: false
+        default: v1.14.12
+      beta_singbox_version:
+        description: Official upstream sing-box version for core-beta
+        required: false
+        default: v1.15.0-beta.7
+  push:
+    branches:
+      - feat/official-singbox
+      - main
+    paths-ignore:
+      - '**.md'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: ${{ matrix.channel }} / ${{ matrix.target }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        channel: [stable, beta]
+        target: [linux-amd64, windows-amd64, android]
+    env:
+      STABLE_SINGBOX_VER: ${{ github.event.inputs.stable_singbox_version || 'v1.14.12' }}
+      BETA_SINGBOX_VER: ${{ github.event.inputs.beta_singbox_version || 'v1.15.0-beta.7' }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          check-latest: true
+
+      - name: Install Linux dependencies
+        if: matrix.target == 'linux-amd64'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y lld
+
+      - name: Install Windows cross-compiler
+        if: matrix.target == 'windows-amd64'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-mingw-w64-x86-64
+
+      - name: Setup Java
+        if: matrix.target == 'android'
+        uses: actions/setup-java@v4
+        with:
+          distribution: zulu
+          java-version: '17'
+
+      - name: Setup Android NDK
+        if: matrix.target == 'android'
+        id: setup-ndk
+        uses: nttld/setup-ndk@v1
+        with:
+          ndk-version: r28
+
+      - name: Select sing-box channel version
+        id: ver
+        run: |
+          set -euo pipefail
+          if [ "${{ matrix.channel }}" = "beta" ]; then
+            echo "Switching sing-box to ${BETA_SINGBOX_VER}..."
+            go get "github.com/sagernet/sing-box@${BETA_SINGBOX_VER}"
+            go mod tidy
+            echo "extra_tags=singbox_beta" >> "$GITHUB_OUTPUT"
+          else
+            if [ "${STABLE_SINGBOX_VER}" != "v1.14.12" ]; then
+              echo "Switching sing-box to ${STABLE_SINGBOX_VER}..."
+              go get "github.com/sagernet/sing-box@${STABLE_SINGBOX_VER}"
+              go mod tidy
+            fi
+            echo "extra_tags=" >> "$GITHUB_OUTPUT"
+          fi
+          SB_VER="$(go list -m -f '{{.Version}}' github.com/sagernet/sing-box | sed 's/^v//')"
+          CORE_VER="$(git describe --tags --always 2>/dev/null || echo '0.1.0')"
+          COMMIT="$(git rev-parse --short=7 HEAD)"
+          echo "singbox_version=${SB_VER}" >> "$GITHUB_OUTPUT"
+          echo "core_version=${CORE_VER}" >> "$GITHUB_OUTPUT"
+          echo "commit=${COMMIT}" >> "$GITHUB_OUTPUT"
+          echo "Channel=${{ matrix.channel }} Core=${CORE_VER} sing-box=${SB_VER} Commit=${COMMIT}"
+
+      - name: Build target
+        env:
+          ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
+          EXTRA_TAGS: ${{ steps.ver.outputs.extra_tags }}
+        run: |
+          make EXTRA_TAGS="${EXTRA_TAGS}" "${{ matrix.target }}"
+
+      - name: Package artifact
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          case "${{ matrix.target }}" in
+            windows-amd64)
+              tar -czf dist/hiddify-lib-windows-amd64.tar.gz -C bin \
+                hiddify-core.dll HiddifyCore.exe HiddifyAdmin.exe HiddifyCoreEngine.exe
+              ;;
+            linux-amd64)
+              tar -czf dist/hiddify-lib-linux-amd64.tar.gz -C bin \
+                HiddifyCli lib/hiddify-core.so
+              ;;
+            android)
+              tar -czf dist/hiddify-lib-android.tar.gz -C bin \
+                hiddify-core.aar
+              ;;
+          esac
+          if [ "${{ matrix.target }}" = "linux-amd64" ]; then
+            cat > dist/meta.json <<EOF
+          {
+            "channel": "${{ matrix.channel }}",
+            "core_version": "${{ steps.ver.outputs.core_version }}",
+            "singbox_version": "${{ steps.ver.outputs.singbox_version }}",
+            "commit": "${{ steps.ver.outputs.commit }}"
+          }
+          EOF
+          fi
+          ls -lh dist/
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: core-${{ matrix.channel }}-${{ matrix.target }}
+          path: dist/*
+          retention-days: 7
+          overwrite: true
+
+  publish-stable:
+    name: Publish core-stable
+    needs: build
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Download stable artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: core-stable-*
+          path: staging
+          merge-multiple: true
+
+      - name: Generate core-manifest.json and publish release
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          cp staging/hiddify-lib-*.tar.gz out/
+          python3 - <<'PY'
+          import hashlib, json, os
+          from datetime import datetime, timezone
+
+          with open("staging/meta.json", "r", encoding="utf-8") as f:
+              meta = json.load(f)
+
+          repo = os.environ["GITHUB_REPOSITORY"]
+          tag = "core-stable"
+          assets = {}
+          for key, filename in [
+              ("windows-amd64", "hiddify-lib-windows-amd64.tar.gz"),
+              ("linux-amd64", "hiddify-lib-linux-amd64.tar.gz"),
+              ("android", "hiddify-lib-android.tar.gz"),
+          ]:
+              path = os.path.join("out", filename)
+              h = hashlib.sha256()
+              with open(path, "rb") as fh:
+                  for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+                      h.update(chunk)
+              assets[key] = {
+                  "filename": filename,
+                  "url": f"https://github.com/{repo}/releases/download/{tag}/{filename}",
+                  "sha256": h.hexdigest(),
+                  "size": os.path.getsize(path),
+              }
+
+          manifest = {
+              "channel": "stable",
+              "core_version": meta["core_version"],
+              "singbox_version": meta["singbox_version"],
+              "commit": meta["commit"],
+              "published_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+              "assets": assets,
+          }
+          with open("out/core-manifest.json", "w", encoding="utf-8") as f:
+              json.dump(manifest, f, indent=2)
+              f.write("\n")
+          print(json.dumps(manifest, indent=2))
+          PY
+
+          SB_VER="$(python3 -c 'import json; print(json.load(open("out/core-manifest.json"))["singbox_version"])')"
+          NOTES="Official upstream sing-box v${SB_VER} (stable channel) core libraries for Windows, Linux, and Android."
+          if gh release view core-stable --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+            gh release upload core-stable out/* --clobber --repo "${GITHUB_REPOSITORY}"
+            gh release edit core-stable --title "Core Stable (sing-box v${SB_VER})" --notes "${NOTES}" --latest --repo "${GITHUB_REPOSITORY}"
+          else
+            gh release create core-stable out/* --target "${GITHUB_SHA}" --title "Core Stable (sing-box v${SB_VER})" --notes "${NOTES}" --latest --repo "${GITHUB_REPOSITORY}"
+          fi
+
+  publish-beta:
+    name: Publish core-beta
+    needs: build
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Download beta artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: core-beta-*
+          path: staging
+          merge-multiple: true
+
+      - name: Generate core-manifest.json and publish release
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          cp staging/hiddify-lib-*.tar.gz out/
+          python3 - <<'PY'
+          import hashlib, json, os
+          from datetime import datetime, timezone
+
+          with open("staging/meta.json", "r", encoding="utf-8") as f:
+              meta = json.load(f)
+
+          repo = os.environ["GITHUB_REPOSITORY"]
+          tag = "core-beta"
+          assets = {}
+          for key, filename in [
+              ("windows-amd64", "hiddify-lib-windows-amd64.tar.gz"),
+              ("linux-amd64", "hiddify-lib-linux-amd64.tar.gz"),
+              ("android", "hiddify-lib-android.tar.gz"),
+          ]:
+              path = os.path.join("out", filename)
+              h = hashlib.sha256()
+              with open(path, "rb") as fh:
+                  for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+                      h.update(chunk)
+              assets[key] = {
+                  "filename": filename,
+                  "url": f"https://github.com/{repo}/releases/download/{tag}/{filename}",
+                  "sha256": h.hexdigest(),
+                  "size": os.path.getsize(path),
+              }
+
+          manifest = {
+              "channel": "beta",
+              "core_version": meta["core_version"],
+              "singbox_version": meta["singbox_version"],
+              "commit": meta["commit"],
+              "published_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+              "assets": assets,
+          }
+          with open("out/core-manifest.json", "w", encoding="utf-8") as f:
+              json.dump(manifest, f, indent=2)
+              f.write("\n")
+          print(json.dumps(manifest, indent=2))
+          PY
+
+          SB_VER="$(python3 -c 'import json; print(json.load(open("out/core-manifest.json"))["singbox_version"])')"
+          NOTES="Official upstream sing-box v${SB_VER} (beta channel) core libraries for Windows, Linux, and Android."
+          if gh release view core-beta --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+            gh release upload core-beta out/* --clobber --repo "${GITHUB_REPOSITORY}"
+            gh release edit core-beta --title "Core Beta (sing-box v${SB_VER})" --notes "${NOTES}" --prerelease --repo "${GITHUB_REPOSITORY}"
+          else
+            gh release create core-beta out/* --target "${GITHUB_SHA}" --title "Core Beta (sing-box v${SB_VER})" --notes "${NOTES}" --prerelease --repo "${GITHUB_REPOSITORY}"
+          fi

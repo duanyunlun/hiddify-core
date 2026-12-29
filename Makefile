@@ -18,12 +18,13 @@ PROTOCOL_TAGS=
 SERVICE_TAGS=with_tailscale
 NAIVE ?= 0
 SMALL ?= 0
+EXTRA_TAGS ?=
 
 empty :=
 space := $(empty) $(empty)
 comma := ,
 tags = $(subst $(space),$(comma),$(strip $(1)))
-COMMON_TAGS=$(call tags,$(CORE_TAGS) $(PROTOCOL_TAGS) $(SERVICE_TAGS))
+COMMON_TAGS=$(call tags,$(CORE_TAGS) $(PROTOCOL_TAGS) $(SERVICE_TAGS) $(EXTRA_TAGS))
 TAGS=$(COMMON_TAGS)
 CLI_TAGS=$(COMMON_TAGS)
 IOS_ADD_TAGS=with_low_memory

@@ -8,7 +8,6 @@ import (
 	"unsafe"
 
 	"github.com/hiddify/hiddify-core/v2/config"
-	"github.com/sagernet/sing-box/experimental/libbox"
 )
 
 func (s *CoreService) HotReload(ctx context.Context, in *StartRequest) (*CoreInfoResponse, error) {
@@ -94,7 +93,7 @@ func hotReloadService(ctx context.Context, in *StartRequest, hopt *config.Hiddif
 	setCoreStatusIf(running, CoreStates_HOT_RELOADING, MessageType_EMPTY, "")
 	engineApplying(options)
 	if cs != nil {
-		err = cs.StartOrReloadService(configStr, &libbox.OverrideOptions{})
+		err = startOrReloadCommandServer(cs, configStr)
 	} else {
 		err = ss.StartOrReloadService(ctx, configStr, nil)
 	}

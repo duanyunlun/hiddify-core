@@ -66,7 +66,7 @@ func setOutbounds(options *option.Options, input *option.Options, hopt *HiddifyO
 
 	if len(userTags) > 1 {
 		urlTestOpts := &option.URLTestOutboundOptions{
-			Outbounds:                 userTags,
+			Outbounds:                 selectorOutbounds(userTags),
 			URL:                       testURL,
 			Interval:                  badoption.Duration(interval),
 			Tolerance:                 URLTestTolerance,

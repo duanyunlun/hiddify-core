@@ -125,11 +125,7 @@ func connectionOf(tracker *trafficcontrol.TrackerMetadata) *Connection {
 		connection.Host = metadata.Destination.Fqdn
 	}
 	if process := metadata.ProcessInfo; process != nil {
-		if process.ProcessPath != "" {
-			connection.Process = process.ProcessPath
-		} else if len(process.AndroidPackageNames) > 0 {
-			connection.Process = process.AndroidPackageNames[0]
-		}
+		connection.Process = connectionProcessName(process)
 	}
 	if tracker.Rule != nil {
 		connection.Rule = F.ToString(tracker.Rule, " => ", tracker.Rule.Action())

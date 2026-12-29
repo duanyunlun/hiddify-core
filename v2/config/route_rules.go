@@ -127,8 +127,8 @@ func (b *appRouteRules) add(rule *Rule) {
 		DomainSuffix:    cleanList(rule.GetDomainSuffixes()),
 		DomainKeyword:   cleanList(rule.GetDomainKeywords()),
 		DomainRegex:     cleanRegexList(rule.GetDomainRegexes()),
-		IPCIDR:          normalizeCIDRs(rule.GetIpCidrs()),
-		SourceIPCIDR:    normalizeCIDRs(rule.GetSourceIpCidrs()),
+		IPCIDR:          ruleIPCIDRs(rule.GetIpCidrs()),
+		SourceIPCIDR:    ruleIPCIDRs(rule.GetSourceIpCidrs()),
 		Port:            ports,
 		PortRange:       portRanges,
 		SourcePort:      sourcePorts,
@@ -293,8 +293,9 @@ func selectableProxies(options *option.Options) []string {
 		}
 		var proxies []string
 		for _, item := range sel.Outbounds {
-			if item != OutboundURLTestTag && item != OutboundRoundRobinTag {
-				proxies = append(proxies, item)
+			tag := selectorOutboundTag(item)
+			if tag != OutboundURLTestTag && tag != OutboundRoundRobinTag {
+				proxies = append(proxies, tag)
 			}
 		}
 		return proxies
@@ -379,7 +380,7 @@ func (b *appRouteRules) addRuleGroup(name string, members []string) string {
 			Type: C.TypeURLTest,
 			Tag:  lowest,
 			Options: &option.URLTestOutboundOptions{
-				Outbounds: members,
+				Outbounds: selectorOutbounds(members),
 				URL:       testURL,
 				Interval:  badoption.Duration(interval),
 				Tolerance: URLTestTolerance,

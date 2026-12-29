@@ -28,9 +28,6 @@ type libboxCommandHandler struct{}
 
 func (*libboxCommandHandler) ServiceStop() error                        { return nil }
 func (*libboxCommandHandler) ServiceReload() error                      { return nil }
-func (*libboxCommandHandler) GetSystemProxyStatus() (*libbox.SystemProxyStatus, error) {
-	return &libbox.SystemProxyStatus{}, nil
-}
 func (*libboxCommandHandler) SetSystemProxyEnabled(bool) error { return nil }
 func (*libboxCommandHandler) TriggerNativeCrash() error        { return nil }
 func (*libboxCommandHandler) WriteDebugMessage(message string) {
@@ -124,7 +121,7 @@ func buildRunningService(serviceCtx, startCtx context.Context, options option.Op
 		if err != nil {
 			return nil, err
 		}
-		if err := cs.StartOrReloadService(configStr, &libbox.OverrideOptions{}); err != nil {
+		if err := startOrReloadCommandServer(cs, configStr); err != nil {
 			cs.CloseService()
 			cs.Close()
 			return nil, err
