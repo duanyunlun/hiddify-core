@@ -18,14 +18,20 @@ const (
 	OutboundDirectFragmentTag = "direct-fragment §hide§"
 )
 
-// TunStack normalizes a TUN stack string for official sing-box.
-func TunStack(stack string) string {
+func tunStackFor(stack string, isAndroid bool) string {
 	switch strings.ToLower(strings.TrimSpace(stack)) {
+	case "", "sing15", "auto", "go":
+		return defaultTUNStack(isAndroid)
 	case "system", "gvisor", "mixed":
 		return strings.ToLower(strings.TrimSpace(stack))
 	default:
-		return "mixed"
+		return defaultTUNStack(isAndroid)
 	}
+}
+
+// TunStack normalizes a TUN stack string for official sing-box.
+func TunStack(stack string) string {
+	return tunStackFor(stack, C.IsAndroid)
 }
 
 // AutoRedirectAvailable reports whether auto_redirect can be attempted on this platform.

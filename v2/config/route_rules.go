@@ -116,7 +116,7 @@ func (b *appRouteRules) add(rule *Rule) {
 			continue
 		}
 		ruleSets = append(ruleSets, tag)
-		if !strings.Contains(tag, "geoip") {
+		if !isGeoIPRuleSet(u, tag) {
 			dnsRuleSets = append(dnsRuleSets, tag)
 		}
 	}
@@ -390,6 +390,15 @@ func (b *appRouteRules) addRuleGroup(name string, members []string) string {
 	return tag
 }
 
+func isGeoIPRuleSet(rawURL, tag string) bool {
+	lt := strings.ToLower(tag)
+	lu := strings.ToLower(rawURL)
+	return strings.Contains(lt, "geoip") ||
+		strings.Contains(lu, "/geoip/") ||
+		strings.Contains(lu, "geoip-") ||
+		strings.Contains(lu, "geoip_")
+}
+
 func (b *appRouteRules) ruleSet(rawURL string) (string, bool) {
 	u := strings.TrimSpace(rawURL)
 	if strings.Contains(u, "{region}") {
@@ -404,7 +413,8 @@ func (b *appRouteRules) ruleSet(rawURL string) (string, bool) {
 	if tag, ok := b.tagByURL[u]; ok {
 		return tag, true
 	}
-	name := path.Base(strings.SplitN(strings.SplitN(u, "?", 2)[0], "#", 2)[0])
+	cleanPath := strings.SplitN(strings.SplitN(u, "?", 2)[0], "#", 2)[0]
+	name := path.Base(cleanPath)
 	format := C.RuleSetFormatBinary
 	switch ext := path.Ext(name); ext {
 	case ".json":
@@ -415,6 +425,10 @@ func (b *appRouteRules) ruleSet(rawURL string) (string, bool) {
 	}
 	if name == "" || name == "." || name == "/" {
 		name = "rule-set"
+	}
+	dir := strings.ToLower(path.Base(path.Dir(cleanPath)))
+	if (dir == "geosite" || dir == "geoip") && !strings.HasPrefix(strings.ToLower(name), dir+"-") {
+		name = dir + "-" + name
 	}
 	tag := name
 	for i := 2; b.usedTags[tag]; i++ {

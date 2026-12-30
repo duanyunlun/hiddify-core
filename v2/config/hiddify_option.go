@@ -29,8 +29,9 @@ type HiddifyOptions struct {
 	BlockAds         bool   `json:"block-ads,omitempty" overridable:"true"`
 	DefaultProxy     string `json:"default-proxy,omitempty" overridable:"true"`
 	// RouteRule is the app's rule list ("route-rule"), sent as proto3 JSON of RouteRule.
-	RouteRule *RouteRuleOptions `json:"route-rule,omitempty"`
-	EnableNTP bool              `json:"enable-ntp"`
+	RouteRule        *RouteRuleOptions `json:"route-rule,omitempty"`
+	EnableNTP        bool              `json:"enable-ntp"`
+	CertificateStore string            `json:"certificate-store,omitempty"`
 
 	DNSOptions
 	InboundOptions
@@ -117,7 +118,7 @@ func DefaultHiddifyOptions() *HiddifyOptions {
 			LanSharingPort:     12338,
 			MTU:                9000,
 			StrictRoute:        true,
-			TUNStack:           "mixed",
+			TUNStack:           "sing15",
 			AutoRedirect:       false,
 			KillSwitchAllowLAN: true,
 			KillSwitchFirewall: true,
@@ -142,16 +143,7 @@ func DefaultHiddifyOptions() *HiddifyOptions {
 }
 
 func (o *HiddifyOptions) NormalizeTUNStack() string {
-	switch strings.ToLower(strings.TrimSpace(o.TUNStack)) {
-	case "system":
-		return "system"
-	case "gvisor":
-		return "gvisor"
-	case "mixed", "sing15", "":
-		return "mixed"
-	default:
-		return "mixed"
-	}
+	return TunStack(o.TUNStack)
 }
 
 func setOverridableFields(v reflect.Value, t reflect.Type, overrides map[string]any) {

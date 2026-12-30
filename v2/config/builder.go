@@ -14,12 +14,12 @@ import (
 )
 
 const (
-	DNSRemoteTag         = "dns-remote"
-	DNSLocalTag          = "dns-local"
-	DNSDirectTag         = "dns-direct"
-	DNSFakeTag           = "dns-fake"
-	DNSMultiDirectTag    = "dns-direct"
-	DNSMultiRemoteTag    = "dns-remote"
+	DNSRemoteTag      = "dns-remote"
+	DNSLocalTag       = "dns-local"
+	DNSDirectTag      = "dns-direct"
+	DNSFakeTag        = "dns-fake"
+	DNSMultiDirectTag = "dns-direct"
+	DNSMultiRemoteTag = "dns-remote"
 
 	OutboundDirectTag     = "direct §hide§"
 	OutboundSelectTag     = "select"
@@ -60,6 +60,7 @@ func BuildConfig(ctx context.Context, hopts *HiddifyOptions, inputOpt *ReadOptio
 
 	setLog(&options, hopts)
 	setExperimental(&options, hopts)
+	setCertificateStore(&options, input, hopts)
 	if err := setInbound(&options, hopts); err != nil {
 		return nil, err
 	}
@@ -106,6 +107,21 @@ func setExperimental(options *option.Options, hopts *HiddifyOptions) {
 		}
 	}
 	options.Experimental = exp
+}
+
+func setCertificateStore(options *option.Options, input *option.Options, hopts *HiddifyOptions) {
+	if hopts.EnableFullConfig && input.Certificate != nil {
+		options.Certificate = input.Certificate
+		return
+	}
+	store := C.CertificateStoreChrome
+	switch strings.ToLower(strings.TrimSpace(hopts.CertificateStore)) {
+	case C.CertificateStoreSystem:
+		store = C.CertificateStoreSystem
+	case C.CertificateStoreMozilla:
+		store = C.CertificateStoreMozilla
+	}
+	options.Certificate = &option.CertificateOptions{Store: store}
 }
 
 func setInbound(options *option.Options, hopts *HiddifyOptions) error {
@@ -215,9 +231,65 @@ func hoptTUNStack(hopts *HiddifyOptions) string {
 	return hopts.NormalizeTUNStack()
 }
 
+func lanBypassEnabled(hopts *HiddifyOptions, useAppRules bool) bool {
+	if !useAppRules {
+		return hopts.BypassLAN
+	}
+	for _, r := range hopts.RouteRule.GetRules() {
+		if r.GetEnabled() && r.GetName() == "builtin:bypassLan" &&
+			(r.GetOutbound() == Outbound_direct || r.GetOutbound() == Outbound_direct_with_fragment) {
+			return true
+		}
+	}
+	return false
+}
+
 func setRoutingOptions(options *option.Options, hopts *HiddifyOptions) error {
 	var routeRules []option.Rule
 	var rulesets []option.RuleSet
+
+	useAppRules := hopts.RouteRule != nil && hopts.RouteRule.RouteRule != nil && len(hopts.RouteRule.GetRules()) > 0
+	if hopts.IPv6Mode == option.DomainStrategy(C.DomainStrategyIPv4Only) {
+		// Hijack DNS (including the IPv6 TUN gateway) before rejecting IPv6 traffic so JudgeFlow
+		// refuses IPv6 immediately before the TCP handshake and apps fall back to IPv4.
+		routeRules = append(routeRules, option.Rule{
+			Type: C.RuleTypeDefault,
+			DefaultOptions: option.DefaultRule{
+				RawDefaultRule: option.RawDefaultRule{
+					Protocol: []string{C.ProtocolDNS},
+				},
+				RuleAction: option.RuleAction{
+					Action: C.RuleActionTypeHijackDNS,
+				},
+			},
+		})
+		if lanBypassEnabled(hopts, useAppRules) {
+			act := option.RuleAction{Action: C.RuleActionTypeRoute}
+			setRouteActionOutbound(&act.RouteOptions, OutboundDirectTag)
+			routeRules = append(routeRules, option.Rule{
+				Type: C.RuleTypeDefault,
+				DefaultOptions: option.DefaultRule{
+					RawDefaultRule: option.RawDefaultRule{
+						IPVersion:   6,
+						IPIsPrivate: true,
+					},
+					RuleAction: act,
+				},
+			})
+		}
+		routeRules = append(routeRules, option.Rule{
+			Type: C.RuleTypeDefault,
+			DefaultOptions: option.DefaultRule{
+				RawDefaultRule: option.RawDefaultRule{
+					IPVersion: 6,
+				},
+				RuleAction: option.RuleAction{
+					Action:        C.RuleActionTypeReject,
+					RejectOptions: option.RejectActionOptions{Method: C.RuleActionRejectMethodDefault, NoDrop: true},
+				},
+			},
+		})
+	}
 
 	// Sniff TLS/HTTP/QUIC domain names before evaluating domain rules (critical for TUN mode).
 	routeRules = append(routeRules, option.Rule{
@@ -242,7 +314,6 @@ func setRoutingOptions(options *option.Options, hopts *HiddifyOptions) error {
 		},
 	})
 
-	useAppRules := hopts.RouteRule != nil && hopts.RouteRule.RouteRule != nil && len(hopts.RouteRule.GetRules()) > 0
 	if useAppRules {
 		appRules := buildAppRouteRules(hopts, options)
 		options.Outbounds = append(options.Outbounds, appRules.outbounds...)
@@ -352,7 +423,7 @@ func setRoutingOptions(options *option.Options, hopts *HiddifyOptions) error {
 		FindProcess:         hopts.FindProcess,
 		DefaultDomainResolver: &option.DomainResolveOptions{
 			Server:   DNSDirectTag,
-			Strategy: clientDNSStrategy(hopts.DirectDnsDomainStrategy, hopts.IPv6Mode),
+			Strategy: resolverDNSStrategy(hopts.DirectDnsDomainStrategy, hopts.IPv6Mode),
 		},
 	}
 	setRouteFinal(routeOpts, defaultOutbound(hopts))

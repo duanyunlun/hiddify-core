@@ -38,3 +38,13 @@ func setSelectorDefault(opts *option.SelectorOutboundOptions, tag string) {
 func setDialerDetour(d *option.DialerOptions, tag string) {
 	d.Detour = tag
 }
+
+// defaultTUNStack picks a TUN stack that works without kernel loopback routing on Android.
+// On sing-box 1.14, "mixed" uses the System TCP listener bound to 172.19.0.1, whose SYN-ACK
+// replies are dropped by Android netd when the app package is excluded via addDisallowedApplication.
+func defaultTUNStack(isAndroid bool) string {
+	if isAndroid {
+		return "gvisor"
+	}
+	return "mixed"
+}

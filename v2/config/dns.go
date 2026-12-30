@@ -20,6 +20,18 @@ func clientDNSStrategy(dnsStrategy, ipv6Mode option.DomainStrategy) option.Domai
 	return ipv6Mode
 }
 
+func resolverDNSStrategy(dnsStrategy, ipv6Mode option.DomainStrategy) option.DomainStrategy {
+	s := clientDNSStrategy(dnsStrategy, ipv6Mode)
+	switch s {
+	case option.DomainStrategy(C.DomainStrategyIPv4Only):
+		return option.DomainStrategy(C.DomainStrategyPreferIPv4)
+	case option.DomainStrategy(C.DomainStrategyIPv6Only):
+		return option.DomainStrategy(C.DomainStrategyPreferIPv6)
+	default:
+		return s
+	}
+}
+
 func buildDNSServer(tag, rawAddr, detour string) option.DNSServerOptions {
 	raw := strings.TrimSpace(rawAddr)
 	if raw == "" || strings.EqualFold(raw, "local") {

@@ -51,3 +51,9 @@ func setSelectorDefault(opts *option.SelectorOutboundOptions, tag string) {
 func setDialerDetour(d *option.DialerOptions, tag string) {
 	d.Detour = option.OutboundReference{Tag: tag}
 }
+
+// defaultTUNStack leaves stack empty on sing-box 1.15 so sing-tun uses its pure-Go userspace
+// TCP/IP stack (NewGo), which works on Android without a kernel TCP forwarder listener.
+func defaultTUNStack(_ bool) string {
+	return ""
+}
