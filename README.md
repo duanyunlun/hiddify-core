@@ -1,99 +1,36 @@
-<p align="center">
-  <img src="https://raw.githubusercontent.com/hiddify/hiddify.com/refs/heads/main/docs/assets/hiddify-app-logo.svg" alt="Hiddify Logo" width="128">
-</p>
+# Hiddify Core (Official sing-box)
 
-<h1 align="center">Hiddify Core</h1>
+简体中文 | [English](README_en.md)
 
-<p align="center">
-  <strong>The Ultimate Universal Proxy Platform</strong><br>
-  A powerful, high-performance core for the Hiddify ecosystem, supporting all major protocols and platforms.
-</p>
+为 [duanyunlun/hiddify-app](https://github.com/duanyunlun/hiddify-app) 配套改造的轻量 Go 核心封装层，直接基于**官方上游 `sing-box`**，不再依赖 `hiddify-sing-box` 魔改分支。
 
-<p align="center">
-  <a href="https://hiddify.com"><img src="https://img.shields.io/badge/Website-hiddify.com-blue?style=flat-square" alt="Website"></a>
-  <a href="https://t.me/hiddify"><img src="https://img.shields.io/badge/Telegram-Join-blue?style=flat-square&logo=telegram" alt="Telegram"></a>
-  <img src="https://img.shields.io/github/license/hiddify/hiddify-core?style=flat-square" alt="License">
-  <img src="https://img.shields.io/github/v/release/hiddify/hiddify-core?style=flat-square" alt="Version">
-</p>
+## 仓库用处
 
----
+- **官方上游 `sing-box` 封装**：直接依赖 `github.com/sagernet/sing-box`，提供 gRPC / libbox 控制接口，兼容 Stable (`v1.14.x`) 与 Beta (`v1.15.x`)。
+- **订阅解析与标准配置生成**：解析主流代理协议与订阅链接，生成标准 `sing-box` 配置（默认 `cn` 黑名单、快捷规则、规则集）。
+- **分组并发延迟测速**：基于官方 `urltest` 并发测速，自动展开选择器/规则分组并更新最优节点。
+- **双通道自动发布**：GitHub Actions 自动构建 `core-stable` 与 `core-beta` 核心包及 `core-manifest.json`（Windows x64、Linux x64、Android）。
 
-## 🚀 Quick Setup
+## 核心发布通道
 
-Install `hiddify-core` on any Linux platform (Ubuntu, Debian, CentOS, OpenWrt, and more) with a single command:
+- Stable：[core-stable](https://github.com/duanyunlun/hiddify-core/releases/tag/core-stable)
+- Beta：[core-beta](https://github.com/duanyunlun/hiddify-core/releases/tag/core-beta)
+
+## 构建与测试
 
 ```bash
-bash <(curl https://i.hiddify.com/core)
-```
-or 
-```bash
-bash <(curl -Ls https://raw.githubusercontent.com/hiddify/hiddify-core/main/installer.sh)
-```
+TAGS=$(make -s print-TAGS)
+go vet -tags "$TAGS" ./v2/...
+go test -tags "$TAGS" -ldflags=-checklinkname=0 ./v2/...
 
-> [!NOTE]
-> This script automatically detects your OS and architecture, installs the appropriate binary, and configures the service manager (Systemd or Procd).
-
----
-
-## ✨ Key Features
-
-- **🌐 Multi-Protocol Support**: Naive, Mieru, Hysteria, SOCKS, Shadowsocks, ShadowTLS, Trojan, VLess, VMess, WireGuard, and more.
-- **📱 Cross-Platform**: Powering Hiddify on Android, macOS, Linux, Windows, and iOS.
-- **🔌 Extension System**: Powerful third-party extension capability to modify configs and add custom features.
-- **⚡ High Performance**: Optimized core built on top of `sing-box` for maximum speed and stability.
-- **🏠 Router Ready**: Native support for OpenWrt and other router platforms. [Router mode](docs/router-mode.md) makes a Linux router, gateway or MikroTik a transparent proxy for its whole network (TCP, UDP, ICMP), with incoming connections and port forwards still working.
-
----
-
-## 🛠 Installation Methods
-
-### 🐳 Docker
-Quickly deploy as a containerized service:
-
-```bash
-# Pull image
-docker pull ghcr.io/hiddify/hiddify-core:latest
-
-# Or using Docker Compose
-git clone https://github.com/hiddify/hiddify-core
-cd hiddify-core/docker
-docker-compose up -d
+# 按目标平台构建
+make linux-amd64
+make windows-amd64
+make android
 ```
 
-### 📶 OpenWrt
-For manual installation or advanced configuration on OpenWrt, refer to our [OpenWrt Setup Guide](platform/wrt/README.md).
+## 相关仓库与许可
 
----
-
-## Extension
-
-An extension is something that can be added to hiddify application by a third party. It will add capability to modify configs, do some extra action, show and receive data from users.
-
-This extension will be shown in all Hiddify Platforms such as Android/macOS/Linux/Windows/iOS
-
-[Create an extension](https://github.com/hiddify/hiddify-app-example-extension)
-
-Features and Road map:
-
-- [x] Add Third Party Extension capability
-- [x] Test Extension from Browser without any dependency to android/mac/.... `./cmd.sh extension` the open browser `https://127.0.0.1:12346`
-- [x] Show Custom UI from Extension `github.com/hiddify/hiddify-core/extension.UpdateUI()` 
-- [x] Show Custom Dialog from Extension `github.com/hiddify/hiddify-core/extension.ShowDialog()`
-- [x] Show Alert Dialog from Extension `github.com/hiddify/hiddify-core/extension.ShowMessage()` 
-- [x] Get Data from UI `github.com/hiddify/hiddify-core/extension.SubmitData()` 
-- [x] Save Extension Data from `e.Base.Data`
-- [x] Load Extension Data to `e.Base.Data`
-- [x] Disable / Enable Extension 
-- [x] Update user proxies before connecting `github.com/hiddify/hiddify-core/extension.BeforeAppConnect()` 
-- [x] Run Tiny Independent Instance  `github.com/hiddify/hiddify-core/extension/sdk.RunInstance()` 
-- [x] Parse Any type of configs/url  `github.com/hiddify/hiddify-core/extension/sdk.ParseConfig()` 
-- [ ] ToDo: Add Support for MultiLanguage Interface
-- [ ] ToDo: Custom Extension Outbound
-- [ ] ToDo: Custom Extension Inbound
-- [ ] ToDo: Custom Extension ProxyConfig
- 
- Demo Screenshots from HTML:
- 
- <img width="531" alt="image" src="https://github.com/user-attachments/assets/0fbef76f-896f-4c45-a6b8-7a2687c47013">
- <img width="531" alt="image" src="https://github.com/user-attachments/assets/15bccfa0-d03e-4354-9368-241836d82948">
-
+- 配套客户端：[duanyunlun/hiddify-app](https://github.com/duanyunlun/hiddify-app)
+- 上游项目：[hiddify/hiddify-core](https://github.com/hiddify/hiddify-core) · [SagerNet/sing-box](https://github.com/SagerNet/sing-box)
+- 许可证：GPL-3.0
