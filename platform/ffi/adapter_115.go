@@ -104,6 +104,9 @@ func (p *platformAdapter115) StartNeighborMonitor(listener libbox.NeighborUpdate
 	return p.platform.StartNeighborMonitor(&neighborListener115{listener: listener})
 }
 func (p *platformAdapter115) CloseNeighborMonitor(listener libbox.NeighborUpdateListener) error {
+	if listener == nil {
+		return p.platform.CloseNeighborMonitor(nil)
+	}
 	return p.platform.CloseNeighborMonitor(&neighborListener115{listener: listener})
 }
 func (p *platformAdapter115) RegisterMyInterface(name string) { p.platform.RegisterMyInterface(name) }
@@ -149,6 +152,9 @@ type neighborListener115 struct {
 }
 
 func (l *neighborListener115) UpdateNeighborTable(entries []NeighborEntry) {
+	if l.listener == nil {
+		return
+	}
 	out := make([]libbox.NeighborEntry, len(entries))
 	for i, e := range entries {
 		out[i] = libbox.NeighborEntry(e)

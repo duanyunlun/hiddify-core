@@ -50,7 +50,7 @@ func (p *platformAdapter) OpenTun(options libbox.TunOptions) (int32, error) {
 	if err != nil {
 		return 0, err
 	}
-	return p.platform.OpenTun(TunOptions{
+	tunOpts := TunOptions{
 		Inet4Address:             readRoutePrefixes(options.GetInet4Address()),
 		Inet6Address:             readRoutePrefixes(options.GetInet6Address()),
 		DNSMode:                  dnsMode,
@@ -67,11 +67,15 @@ func (p *platformAdapter) OpenTun(options libbox.TunOptions) (int32, error) {
 		IncludePackage:           readStrings(options.GetIncludePackage()),
 		ExcludePackage:           readStrings(options.GetExcludePackage()),
 		HTTPProxyEnabled:         options.IsHTTPProxyEnabled(),
-		HTTPProxyServer:          options.GetHTTPProxyServer(),
-		HTTPProxyServerPort:      options.GetHTTPProxyServerPort(),
-		HTTPProxyBypassDomain:    readStrings(options.GetHTTPProxyBypassDomain()),
-		HTTPProxyMatchDomain:     readStrings(options.GetHTTPProxyMatchDomain()),
-	})
+	}
+	// Upstream sing-box libbox/tun.go dereferences HTTPProxy without a nil check in these getters.
+	if tunOpts.HTTPProxyEnabled {
+		tunOpts.HTTPProxyServer = options.GetHTTPProxyServer()
+		tunOpts.HTTPProxyServerPort = options.GetHTTPProxyServerPort()
+		tunOpts.HTTPProxyBypassDomain = readStrings(options.GetHTTPProxyBypassDomain())
+		tunOpts.HTTPProxyMatchDomain = readStrings(options.GetHTTPProxyMatchDomain())
+	}
+	return p.platform.OpenTun(tunOpts)
 }
 
 func (p *platformAdapter) FindConnectionOwner(ipProtocol int32, sourceAddress string, sourcePort int32, destinationAddress string, destinationPort int32) (*libbox.ConnectionOwner, error) {
@@ -157,6 +161,9 @@ func (p *platformAdapter) StartNeighborMonitor(listener libbox.NeighborUpdateLis
 }
 
 func (p *platformAdapter) CloseNeighborMonitor(listener libbox.NeighborUpdateListener) error {
+	if listener == nil {
+		return p.platform.CloseNeighborMonitor(nil)
+	}
 	p.access.Lock()
 	wrapper, loaded := p.neighbor[listener]
 	delete(p.neighbor, listener)
@@ -271,6 +278,9 @@ type neighborListener struct {
 }
 
 func (l *neighborListener) UpdateNeighborTable(entries []NeighborEntry) {
+	if l.listener == nil {
+		return
+	}
 	result := make([]*libbox.NeighborEntry, len(entries))
 	for i, entry := range entries {
 		e := libbox.NeighborEntry(entry)
